@@ -1,0 +1,6 @@
+mcp==1.26.0
+httpx>=0.28.1,<0.29
+pydantic==2.12.5
+cryptography>=42,<53
+uvicorn==0.54.0
+starlette>=0.52,<1

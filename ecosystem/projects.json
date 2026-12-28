@@ -1,0 +1,73 @@
+[
+  {
+    "name": "marketplace",
+    "enabled": false,
+    "url": "http://127.0.0.1:18745/mcp",
+    "host": "facetoplace.app",
+    "auth": "delegation",
+    "tools": {"search": "public", "list_regions": "public", "list_platforms": "public", "search_region": "public"},
+    "writes": []
+  },
+  {
+    "name": "facetoplace",
+    "url": "https://facetoplace.app/mcp",
+    "namespace": "",
+    "auth": "bearer",
+    "tools": null,
+    "writes": []
+  },
+  {
+    "name": "unity",
+    "tools": {
+      "list_destinations": "public",
+      "list_plans": "public",
+      "get_plan": "public",
+      "estimate": "public",
+      "connect": "account",
+      "connection": "account",
+      "disconnect": "account",
+      "get_balance": "account",
+      "list_orders": "account",
+      "get_order": "account",
+      "list_esims": "account",
+      "get_esim": "account",
+      "get_usage": "account",
+      "get_installation": "account",
+      "list_renewals": "account",
+      "prepare_order": "account",
+      "prepare_renewal": "account",
+      "prepare_funding": "account",
+      "get_action": "account"
+    },
+    "writes": [
+      "connect",
+      "disconnect",
+      "prepare_order",
+      "prepare_renewal",
+      "prepare_funding"
+    ],
+    "url": "http://127.0.0.1:18743/mcp",
+    "host": "facetoplace.app",
+    "auth": "delegation"
+  },
+  {
+    "name": "vpnbox",
+    "tools": {
+      "connect": "mvse",
+      "connection": "mvse",
+      "disconnect": "mvse",
+      "get_profile": "mvse",
+      "get_access": "mvse",
+      "list_plans": "mvse",
+      "create_payment": "mvse"
+    },
+    "writes": [
+      "connect",
+      "disconnect",
+      "create_payment"
+    ],
+    "url": "http://127.0.0.1:18744/mcp",
+    "host": "facetoplace.app",
+    "auth": "delegation"
+  }
+]

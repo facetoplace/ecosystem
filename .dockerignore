@@ -1,0 +1,6 @@
+**
+!Dockerfile
+!requirements.txt
+!ecosystem/
+!ecosystem/*.py
+!ecosystem/projects.json
