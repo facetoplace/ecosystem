@@ -3,6 +3,7 @@ import asyncio
 import json
 import secrets
 import unittest
+from dataclasses import replace
 from contextlib import AsyncExitStack, asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -13,7 +14,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
 from ecosystem.common import Denied, Principal
-from ecosystem.connector import Connector, NAME, Project, registry
+from ecosystem.connector import Connector, NAME, POLICY_TOOL, Project, contribution_policy, gateway_policy, registry
 from ecosystem.proof import Verifier, sign
 from ecosystem.provider import Input, Tool, project_server
 
@@ -24,6 +25,16 @@ def actor():
 
 
 class ProofTest(unittest.IsolatedAsyncioTestCase):
+    async def test_gateway_can_contribute_without_calling_itself(self):
+        with patch.dict('os.environ', {}, clear=True):
+            hub = Connector(None, None, {}, own_policy=gateway_policy())
+        result = await hub.call({}, POLICY_TOOL, {'project': 'ecosystem'})
+        self.assertEqual(result.structuredContent['repository'], 'facetoplace/ecosystem')
+        self.assertNotIn('ecosystem/projects.json', result.structuredContent['paths'])
+        with patch.dict('os.environ', {'ECOSYSTEM_CONTRIBUTIONS_ENABLED': '0'}):
+            disabled = Connector(None, None, {}, own_policy=gateway_policy())
+        self.assertTrue((await disabled.call({}, POLICY_TOOL, {'project': 'ecosystem'})).isError)
+
     async def test_request_scope_and_replay(self):
         key = Ed25519PrivateKey.generate()
         check = Verifier(key.public_key(), "mobile")
@@ -143,6 +154,24 @@ class Integration(unittest.TestCase):
         self.assertEqual(self.seen, [("me", self.owner), ("list", None)])
         self.assertTrue(self.upstream)
         self.assertEqual(self.client.post("/mcp", json={}).status_code, 404)
+
+    def test_contributions_are_gateway_owned_and_opt_in(self):
+        with patch.dict('os.environ', {'PROJECT_MARKETPLACE_ENABLED': '1'}, clear=True):
+            policy = registry()['marketplace'].contributions
+        self.projects['demo'] = replace(self.projects['demo'], contributions=policy)
+        catalog = self.rpc('tools/list').json()['result']['tools']
+        tool, = [item for item in catalog if item['name'] == POLICY_TOOL]
+        self.assertEqual(tool['inputSchema']['properties']['project']['enum'], ['demo'])
+        self.assertTrue(tool['annotations']['readOnlyHint'])
+        for args in ({'project': 'offline'}, {'project': 'demo', 'repository': 'other/repo'}, {}):
+            self.assertTrue(self.rpc('tools/call', name=POLICY_TOOL, arguments=args).json()['result']['isError'])
+        result = self.rpc('tools/call', name=POLICY_TOOL, arguments={'project': 'demo'}).json()['result']
+        self.assertEqual(result['structuredContent'], {'project': 'demo', **policy})
+        self.assertFalse(self.seen)
+        for invalid in ({'paths': ['../secret.py']}, {'paths': ['**/*.js']}, {'repository': 'https://example.org/repo'},
+                        {'guide': 'https://example.org'}, {'checks': ['execute']}, {'repository_id': False}):
+            with self.assertRaises(ValueError):
+                contribution_policy({**policy, **invalid})
 
     def test_removing_facetoplace_keeps_other_modules(self):
         self.projects.pop("facetoplace")

@@ -1,6 +1,8 @@
 **
 !Dockerfile
 !requirements.txt
+!config/
+!config/ecosystem-contributions.json
 !ecosystem/
 !ecosystem/*.py
 !ecosystem/projects.json

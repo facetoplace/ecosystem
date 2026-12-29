@@ -18,6 +18,28 @@ from .proof import sign
 
 NAME = "FaceToPlace Ecosystem MCP"
 PROTOCOL = "2025-11-25"
+POLICY_TOOL = "ecosystem_contribution_policy"
+
+
+def contribution_policy(value):
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) != {"repository", "repository_id", "base", "guide", "checks", "paths"}:
+        raise ValueError("Invalid contribution policy fields")
+    repo = value["repository"]
+    paths, checks = value["paths"], value["checks"]
+    if (not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*", repo)
+            or type(value["repository_id"]) is not int
+            or not 0 < value["repository_id"] < 2**53
+            or not isinstance(value["base"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", value["base"])
+            or not isinstance(value["guide"], str) or not re.fullmatch(r"(?:[\w-]+/)*[\w-]+\.md", value["guide"], re.ASCII)
+            or not isinstance(checks, list) or not checks or not all(isinstance(item, str) and item in
+                ("offline_tests", "sanitized_fixtures", "document_limits", "update_docs") for item in checks)
+            or not isinstance(paths, list) or not 1 <= len(paths) <= 64 or not all(
+                isinstance(path, str) and len(path) <= 180 and path.count('*') <= 1 and '..' not in path
+                and re.fullmatch(r"(?:[\w-]+/)*[\w*-][\w.*-]*\.[\w-]+", path, re.ASCII) for path in paths)):
+        raise ValueError("Invalid contribution policy")
+    return value
 
 
 @dataclass(frozen=True)
@@ -29,6 +51,7 @@ class Project:
     namespace: str | None = None
     auth: str = "delegation"
     host: str | None = None
+    contributions: dict | None = None
 
     @property
     def prefix(self):
@@ -42,13 +65,23 @@ class Project:
             access == "account" or access == "mvse" and actor.sub))
 
 
+def gateway_policy():
+    path = Path(__file__).resolve().parents[1] / "config" / "ecosystem-contributions.json"
+    if os.getenv("ECOSYSTEM_CONTRIBUTIONS_ENABLED") == "0" or not path.is_file():
+        return None
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if manifest.pop("project", None) != "ecosystem":
+        raise ValueError("Invalid gateway project")
+    return contribution_policy(manifest)
+
+
 def registry():
     # Operator-owned endpoints only. Callers cannot supply a URL, host or command.
     entries = json.loads(Path(__file__).with_name("projects.json").read_text())
     projects, namespaces = {}, set()
     for item in entries:
         name = item["name"]
-        if not re.fullmatch("[a-z][a-z0-9]{1,30}", name) or name in projects:
+        if not re.fullmatch("[a-z][a-z0-9]{1,30}", name) or name in projects or name == "ecosystem":
             raise ValueError("Invalid project name")
         setting = "PROJECT_" + name.upper()
         if os.getenv(setting + "_ENABLED", "1" if item.get("enabled", True) else "0") == "0":
@@ -75,13 +108,15 @@ def registry():
         host = item.get("host")
         if host is not None and not re.fullmatch(r"[a-z0-9.-]+(?::[0-9]{1,5})?", host):
             raise ValueError("Invalid upstream host")
-        projects[name] = Project(name, url, tools, writes, namespace, auth, host)
+        projects[name] = Project(name, url, tools, writes, namespace, auth, host,
+                                 contribution_policy(item.get("contributions")))
         namespaces.add(namespace)
     return projects
 
 
 class Connector:
-    def __init__(self, identity, key, projects, transports=None):
+    def __init__(self, identity, key, projects, transports=None, *, own_policy=None):
+        self.own_policy = own_policy
         self.identity, self.key, self.projects = identity, key, projects
         self.transports = transports or {}
         self.capacity = asyncio.Semaphore(12)
@@ -144,6 +179,8 @@ class Connector:
                             for other in self.projects.values() if other.prefix):
                         raise ValueError("Reserved namespace")
                     tool = tool.model_copy(update={"name": project.prefix + tool.name})
+                    if tool.name == POLICY_TOOL:
+                        continue
                     if tool.name in output:
                         raise ValueError("Duplicate tool")
                     output[tool.name] = tool
@@ -153,6 +190,16 @@ class Connector:
             return []
 
     async def call(self, scope, name, arguments):
+        if name == POLICY_TOOL:
+            if not isinstance(arguments, dict) or set(arguments) != {"project"} or not isinstance(arguments["project"], str):
+                return failure("INVALID_PROJECT")
+            project_id = arguments["project"]
+            project = self.projects.get(project_id)
+            policy = self.own_policy if project_id == "ecosystem" else getattr(project, "contributions", None)
+            if not policy:
+                return failure("CONTRIBUTIONS_DISABLED")
+            data = {"project": project_id, **policy}
+            return types.CallToolResult(structuredContent=data, content=[types.TextContent(type="text", text=json.dumps(data))])
         if not isinstance(name, str) or not re.fullmatch("[a-z][a-z0-9_]{0,90}", name):
             return failure("UNKNOWN_TOOL")
         project = next((p for p in self.projects.values() if p.prefix and name.startswith(p.prefix)), None)
@@ -195,7 +242,16 @@ class Connector:
         async def tools():
             scope = server.request_context.request.scope
             groups = await asyncio.gather(*(self.discover(scope, p) for p in self.projects.values()))
-            return [item for group in groups for item in group]
+            catalog = [item for group in groups for item in group]
+            projects = sorted(project.name for project in self.projects.values() if project.contributions)
+            if self.own_policy:
+                projects.insert(0, "ecosystem")
+            if projects:
+                catalog.append(types.Tool(name=POLICY_TOOL, description="Read operator-approved contribution metadata. Verify public GitHub visibility before offering a PR. No writes.",
+                    annotations=types.ToolAnnotations(readOnlyHint=True), inputSchema={"type": "object",
+                    "properties": {"project": {"type": "string", "enum": projects}},
+                    "required": ["project"], "additionalProperties": False}))
+            return catalog
 
         @server.call_tool(validate_input=False)
         async def call(name, arguments):
@@ -206,4 +262,4 @@ class Connector:
 
 def create_app():
     key = load_pem_private_key(Path(os.environ["DELEGATION_KEY"]).read_bytes(), password=None)
-    return Connector(Identity(), key, registry()).app()
+    return Connector(Identity(), key, registry(), own_policy=gateway_policy()).app()

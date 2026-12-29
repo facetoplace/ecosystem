@@ -1,0 +1,17 @@
+{
+  "project": "ecosystem",
+  "repository": "facetoplace/ecosystem",
+  "repository_id": 1514603028,
+  "base": "main",
+  "guide": "CONTRIBUTING.md",
+  "checks": ["offline_tests", "sanitized_fixtures", "update_docs"],
+  "paths": [
+    "ecosystem/connector.py",
+    "ecosystem/provider.py",
+    "tests/test_*.py",
+    "README.md",
+    "README.ru.md",
+    "README.zh-CN.md",
+    "docs/*.md"
+  ]
+}

@@ -4,5 +4,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 COPY ecosystem/ ecosystem/
+COPY config/ecosystem-contributions.json config/
 USER 65532:65532
 CMD ["python", "-m", "ecosystem"]

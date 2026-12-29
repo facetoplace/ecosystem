@@ -1,80 +1,39 @@
 # FaceToPlace Ecosystem MCP
 
-Коннектор объединяет инструменты самостоятельных MCP FaceToPlace, Unity, VPNBOX и Marketplace.
-Каждый проект сохраняет свои аккаунты, разрешения, данные и баланс.
+[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-## Подключение
+One MCP connection for tools from independent projects. The gateway combines tool discovery, checks access and routes each call to its owner. It does not combine accounts, balances or databases.
 
-- FaceToPlace MCP доступен по `https://facetoplace.app/mcp`.
-- FaceToPlace Ecosystem MCP доступен по `https://facetoplace.app/eco`.
-- Транспорт — Streamable HTTP. Для личных действий нужен Bearer-ключ Ecosystem.
-  Агент автоматически регистрирует собственную MVSE-идентичность или получает
-  доступ к аккаунту человека по ссылке MVSE через `face_mcp.authorize`.
-  Ключ сохраняется локально. Кабинет `https://facetoplace.app/account/` позволяет отозвать доступ.
-- Прежние общие ключи сохраняют права Ecosystem. В настройках клиента следует
-  заменить адрес `/mcp` на `/eco`, чтобы продолжить использовать Unity и VPNBOX.
-- Ключ FaceToPlace открывает только инструменты FaceToPlace. Вход в Ecosystem
-  с таким ключом возвращает `ECOSYSTEM_KEY_REQUIRED`.
+## Connect an agent
 
-Гостю доступны публичные инструменты FaceToPlace и каталог Unity. Инструменты
-VPNBOX требуют MVSE. Покупки и продления подтверждаются у соответствующего сервиса.
-Секреты и QR-коды установки не передаются в чат.
+Use **`https://facetoplace.app/eco`** as a Streamable HTTP MCP server. `/mcp` is FaceToPlace alone. Start with `tools/list`: deployments and account permissions differ. Use the names and schemas you receive, not a hard-coded catalog.
 
-GET с `Accept: text/html` открывает лендинг. MCP работает через POST с JSON.
-Адреса с `:8443` продолжают работать для совместимости.
+| Project | Tool names | Access |
+| --- | --- | --- |
+| FaceToPlace | Original names | Public discovery and account tools |
+| Unity | `unity_*` | Public catalog; account required for personal operations |
+| VPNBOX | `vpnbox_*` | MVSE identity required |
+| [Marketplace](https://github.com/facetoplace/marketplace-mcp) | `marketplace_*` | Optional read-only searches; some results are browser links |
+| Gateway | `ecosystem_contribution_policy` | Read-only contribution rules for participating projects |
 
-## Устройство сервиса
+Public tools need no account. Personal actions require an Ecosystem bearer credential. Use the supported authorization flow and [account settings](https://facetoplace.app/account/) to manage access. A FaceToPlace-only key is not an Ecosystem key. Never paste tokens, QR codes or session data into chat. Ask for confirmation before any purchase or account change.
 
-Коннектор слушает loopback на порту 18742 и принимает запросы на `/eco`.
-FaceToPlace MCP слушает порт 18741, Unity MCP — 18743, VPNBOX MCP — 18744.
-Публичный HTTPS-шлюз направляет запросы к соответствующему серверу.
+## Contribute through an agent
 
-Все MCP подключаются через единый реестр `ecosystem/projects.json`, включая FaceToPlace.
-Его модуль обращается по Streamable HTTP к `https://facetoplace.app/mcp`.
-В коде коннектора нет встроенной ветки вызовов FaceToPlace и доступа к его базе.
-Unity и VPNBOX подключены такими же модулями к отдельным MCP-адаптерам.
+When advertised, call `ecosystem_contribution_policy` with `{"project":"ecosystem"}` or `{"project":"marketplace"}`. This reads a policy, not a permission to publish. Neron checks the public repository and its manifest before proposing a draft PR. Branch publication and PR creation require separate approvals. See [contribution rules](CONTRIBUTING.md).
 
-У модуля задаются `name`, `url`, `namespace`, `auth`, политика `tools` и `writes`.
-`PROJECT_<NAME>_URL` переопределяет адрес, `PROJECT_<NAME>_ENABLED=0` выключает модуль.
-Например, `PROJECT_FACETOPLACE_ENABLED=0` убирает его инструменты, сохраняя остальные.
-Пустой namespace у FaceToPlace сохраняет прежние имена инструментов.
-Unity и VPNBOX используют префиксы `unity_` и `vpnbox_`.
-`tools: null` доверяет каталогу и проверке прав у самого MCP, словарь дополнительно
-ограничивает доступные операции. Адреса и команды из аргументов MCP не принимаются.
+## Run the offline tests
 
-`auth: bearer` передаёт ключ только явно выбранному оператором MCP.
-`auth: delegation` передаёт короткоживущую подпись Ed25519, долгосрочный ключ
-этому модулю не отправляется. `auth: none` подходит публичному модулю.
-Куки и произвольные входящие заголовки модулям не передаются.
-Для локального адаптера с виртуальным хостом можно задать `host` в реестре.
+Use Python 3.12 in an isolated environment. No production credentials or live services are needed for these tests.
 
-Проверка ключа Ecosystem вынесена в отдельный обработчик аутентификации.
-`IDENTITY_URL`, `IDENTITY_KEY` и `IDENTITY_TOKEN_PREFIX` задают его адрес,
-файл сервисного ключа и префикс пользовательского токена.
-На текущем проде это закрытый обработчик FaceToPlace. Старые настройки
-`FACE_PORT` и `F2P_PRINCIPAL_KEY` поддерживаются. Это отдельная конфигурация
-аутентификации, инструменты FaceToPlace подключаются только модулем из реестра.
-`DELEGATION_KEY` содержит закрытый Ed25519-ключ коннектора. Адаптеры получают
-только открытый ключ через `DELEGATION_PUBLIC_KEY`. Конфигурацию и ключи
-рабочего сервера храните вне репозитория.
-
-## Marketplace
-
-Модуль выключен по умолчанию. Сначала настройте [подписанный провайдер Marketplace](https://github.com/facetoplace/marketplace-mcp/blob/main/docs/ecosystem.md), затем укажите `PROJECT_MARKETPLACE_ENABLED=1` в окружении шлюза. Проверьте `tools/list` на `/eco` после перезапуска.
-
-Для одной площадки используйте `marketplace_search`. Для поиска по стране вызовите `marketplace_list_regions`, затем `marketplace_list_platforms` и `marketplace_search_region` с выбранными `country`, `category` и поисковым запросом `query`. Проверяйте статусы отдельных площадок и `next_offset`. Ответ `desktop_required` — ссылка для браузера, а не список товаров.
-
-Все четыре инструмента доступны гостям только для чтения. Шлюз подписывает обращения к провайдеру. Не подключайте личные профили браузера или приватные пользовательские MCP к серверному процессу.
-
-## Проверки
-
-```powershell
+```sh
+python -m venv .venv
+# Linux / macOS: source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
 
-Тесты используют временные ключи и подменённые сервисы. Проверяются разделение
-инструментов, права доступа, недоступность одного поставщика, привязка подписи
-к содержимому запроса, адресату и сроку, а также запрет повторного использования.
+The gateway itself needs operator configuration and a trusted identity service. See [architecture and configuration](docs/architecture.md), [add an MCP provider](docs/providers.md) and the [public roadmap](docs/roadmap.md).
 
-Публикация репозитория и приём партнёрских предложений остаются отдельным этапом.
+[Security](SECURITY.md) · [MIT license](LICENSE)
